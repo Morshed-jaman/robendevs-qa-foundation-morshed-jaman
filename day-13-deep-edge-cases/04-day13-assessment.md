@@ -69,6 +69,162 @@ Add `-i` to any curl command to see status code and headers. Save outputs as evi
 
 ---
 
+## 3. Test cases and commands
+
+### Concurrency
+
+**EC-01 — Double submission of the same booking**
+```bash
+for i in 1 2; do curl -s -X POST $BASE/booking -H "Content-Type: application/json" \
+  -H "Accept: application/json" -d "$BODY" & done; wait
+```
+- **Expected (good practice):** one booking, or a duplicate detected.
+- **Actual:** __________ (two different `bookingid` values?)
+- **Status:** ____ · **Evidence:** ____
+
+**EC-02 — Concurrent updates (lost update)**
+```bash
+curl -s -X PATCH $BASE/booking/$ID -H "Content-Type: application/json" -H "Accept: application/json" \
+  -H "Cookie: token=$TOKEN" -d '{"firstname":"UserA"}' &
+curl -s -X PATCH $BASE/booking/$ID -H "Content-Type: application/json" -H "Accept: application/json" \
+  -H "Cookie: token=$TOKEN" -d '{"lastname":"UserB"}' &
+wait; curl -s $BASE/booking/$ID -H "Accept: application/json"
+```
+- **Expected:** both independent changes kept, or a 409 conflict for the stale write.
+- **Actual:** __________ · **Status:** ____
+
+**EC-03 — PUT vs DELETE race**
+```bash
+curl -s -o /dev/null -w "PATCH %{http_code}\n" -X PATCH $BASE/booking/$ID -H "Content-Type: application/json" \
+  -H "Cookie: token=$TOKEN" -d '{"additionalneeds":"Late checkout"}' &
+curl -s -o /dev/null -w "DELETE %{http_code}\n" -X DELETE $BASE/booking/$ID -H "Cookie: token=$TOKEN" &
+wait; curl -s -o /dev/null -w "GET %{http_code}\n" $BASE/booking/$ID
+```
+- **Expected:** a consistent final state; an update on a deleted booking does not recreate it.
+- **Actual:** __________ · **Status:** ____  
+- *Create a new `$ID` (setup step) before continuing.*
+
+### Caching and session
+
+**EC-04 — Stale read after update**
+```bash
+curl -s -X PATCH $BASE/booking/$ID -H "Content-Type: application/json" -H "Cookie: token=$TOKEN" \
+  -d '{"totalprice":999}' > /dev/null
+curl -s $BASE/booking/$ID -H "Accept: application/json"
+```
+- **Expected:** GET shows `totalprice: 999` immediately.
+- **Actual:** __________ · **Status:** ____
+
+**EC-05 — Cache headers on personal booking data**
+```bash
+curl -s -i $BASE/booking/$ID -H "Accept: application/json" | grep -iE "cache-control|etag|expires|pragma"
+```
+- **Expected:** `Cache-Control: no-store` or `private` for personal data.
+- **Actual:** __________ · **Status:** ____ (record as an observation/risk if absent)
+
+**EC-06 — Token reuse and revocation**
+- Reuse `$TOKEN` after 1 hour, after deleting a booking, and from a second machine/Postman.
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" -X PATCH $BASE/booking/$ID -H "Content-Type: application/json" \
+  -H "Cookie: token=$TOKEN" -d '{"firstname":"Later"}'
+```
+- **Expected:** a documented expiry; there is no logout endpoint, so note the risk.
+- **Actual:** __________ · **Status:** ____
+
+### Integrations
+
+**EC-07 — XML vs JSON contract**
+```bash
+curl -s -i $BASE/booking/$ID -H "Accept: application/xml"
+curl -s -i $BASE/booking/$ID -H "Accept: application/json"
+```
+- **Expected:** same data in both formats, correct `Content-Type` in each response.
+- **Actual:** __________ · **Status:** ____
+
+**EC-08 — Wrong Content-Type with JSON body**
+```bash
+curl -s -i -X POST $BASE/booking -H "Content-Type: text/plain" -H "Accept: application/json" -d "$BODY"
+```
+- **Expected:** 415 Unsupported Media Type or 400; never a half-created booking.
+- **Actual:** __________ · **Status:** ____
+
+**EC-09 — Client timeout on a slow server**
+```bash
+curl -s -m 1 -X POST $BASE/booking -H "Content-Type: application/json" -H "Accept: application/json" -d "$BODY"
+echo "exit=$?"   # 28 = timed out on the client side
+```
+- Then search for the booking: `curl -s "$BASE/booking?firstname=Morshed&lastname=QA"`
+- **Expected:** the client cannot know if the booking exists; the API offers a way to check before retrying.
+- **Actual:** __________ (was it created despite the timeout?) · **Status:** ____
+
+### Failure handling
+
+**EC-10 — Malformed JSON**
+```bash
+curl -s -i -X POST $BASE/booking -H "Content-Type: application/json" -d '{"firstname":"A",'
+```
+- **Expected:** 400 with a clear message; no stack trace.
+- **Actual:** __________ · **Status:** ____
+
+**EC-11 — Missing required field**
+```bash
+curl -s -i -X POST $BASE/booking -H "Content-Type: application/json" -H "Accept: application/json" \
+  -d '{"lastname":"QA","totalprice":100,"depositpaid":true,"bookingdates":{"checkin":"2026-12-10","checkout":"2026-12-12"}}'
+```
+- **Expected:** 400 naming `firstname`; not 500.
+- **Actual:** __________ · **Status:** ____
+
+**EC-12 — Business-rule validation**
+```bash
+# checkout before checkin
+curl -s -i -X POST $BASE/booking -H "Content-Type: application/json" -H "Accept: application/json" \
+  -d '{"firstname":"A","lastname":"B","totalprice":100,"depositpaid":true,"bookingdates":{"checkin":"2026-12-12","checkout":"2026-12-10"}}'
+# negative price
+curl -s -i -X POST $BASE/booking -H "Content-Type: application/json" -H "Accept: application/json" \
+  -d '{"firstname":"A","lastname":"B","totalprice":-50,"depositpaid":true,"bookingdates":{"checkin":"2026-12-10","checkout":"2026-12-12"}}'
+# impossible date
+curl -s -i -X POST $BASE/booking -H "Content-Type: application/json" -H "Accept: application/json" \
+  -d '{"firstname":"A","lastname":"B","totalprice":100,"depositpaid":true,"bookingdates":{"checkin":"2026-02-30","checkout":"2026-03-02"}}'
+```
+- **Expected:** each rejected with 400.
+- **Actual:** __________ · **Status:** ____
+
+**EC-13 — Invalid booking IDs**
+```bash
+for id in 999999999 abc -1 0; do curl -s -o /dev/null -w "$id -> %{http_code}\n" $BASE/booking/$id; done
+```
+- **Expected:** 404 (or 400 for non-numeric); no stack trace.
+- **Actual:** __________ · **Status:** ____
+
+### Permissions
+
+**EC-14 — Write without authentication**
+```bash
+curl -s -o /dev/null -w "PUT %{http_code}\n" -X PUT $BASE/booking/$ID -H "Content-Type: application/json" -d "$BODY"
+curl -s -o /dev/null -w "PATCH %{http_code}\n" -X PATCH $BASE/booking/$ID -H "Content-Type: application/json" -d '{"firstname":"X"}'
+curl -s -o /dev/null -w "DELETE %{http_code}\n" -X DELETE $BASE/booking/$ID
+curl -s $BASE/booking/$ID -H "Accept: application/json"   # confirm unchanged
+```
+- **Expected:** 401/403 for all three; booking unchanged.
+- **Actual:** __________ · **Status:** ____
+
+**EC-15 — Forged or malformed token**
+```bash
+for t in "abc123" "" "$TOKEN-tampered" "' OR '1'='1"; do
+  curl -s -o /dev/null -w "[$t] -> %{http_code}\n" -X PATCH $BASE/booking/$ID \
+    -H "Content-Type: application/json" -H "Cookie: token=$t" -d '{"firstname":"Forged"}'
+done
+```
+- **Expected:** all rejected (403); no 500.
+- **Actual:** __________ · **Status:** ____
+
+**EC-16 — No ownership check**
+- Create a booking as "user A" (no token needed to create). Get a separate token in Postman ("user B") and update A's booking.
+- **Expected in a real product:** only the owner or an authorised admin can change it.
+- **Actual:** __________ · **Status:** ____ (Restful-Booker has a single admin login; record as a design risk)
+
+---
+
 ## References
 
 - RoBenDevs QA Engineer Internship — 14-Day Foundation Programme, Day 13, pages 17–18.
