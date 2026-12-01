@@ -225,6 +225,88 @@ done
 
 ---
 
+## 4. Execution results
+
+| ID | Area | Expected | Actual | Status | Severity | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| EC-01 | Concurrency | One booking / duplicate detected | | | | |
+| EC-02 | Concurrency | Both changes kept or 409 | | | | |
+| EC-03 | Concurrency | Consistent final state | | | | |
+| EC-04 | Caching | Fresh data after update | | | | |
+| EC-05 | Caching | `no-store`/`private` | | | | |
+| EC-06 | Session | Token expires / revocable | | | | |
+| EC-07 | Integration | Same data in XML and JSON | | | | |
+| EC-08 | Integration | 415/400, nothing created | | | | |
+| EC-09 | Integration | State checkable after timeout | | | | |
+| EC-10 | Failure | 400, no stack trace | | | | |
+| EC-11 | Failure | 400 naming field | | | | |
+| EC-12 | Failure | Invalid data rejected | | | | |
+| EC-13 | Failure | 404/400 | | | | |
+| EC-14 | Permissions | 401/403, unchanged | | | | |
+| EC-15 | Permissions | 403, no 500 | | | | |
+| EC-16 | Permissions | Ownership enforced | | | | |
+
+**Status values:** PASS · FAIL · BLOCKED · NOT RUN · OBSERVATION (risk noted, no clear requirement).  
+**Severity (for FAIL):** Critical · High · Medium · Low.
+
+---
+
+## 5. Test summary report
+
+### 5.1 Overview
+
+| Item | Value |
+| --- | --- |
+| Application / version | Restful-Booker public demo (no version exposed) |
+| Environment | Public shared Heroku instance |
+| Test dates | ____ |
+| Tester | MD Morshed Jaman |
+| Test approach | Manual API testing with curl and Postman; concurrency simulated with parallel requests |
+
+### 5.2 Scope
+
+**In scope:** auth, create, read, update, partial update and delete booking; concurrency, caching/session, integration contract, failure handling, permissions.
+
+**Out of scope (and why):**
+- Payment gateway, webhooks, email/SMS: not present in the app (see Intermediate notes TC-INT-01..03 for designs).
+- Load and stress: shared public service, not approved for load (Day 12 rule).
+- UI: the API is the system under test.
+
+### 5.3 Results
+
+| Planned | Executed | Passed | Failed | Blocked | Not run | Observations |
+| --- | --- | --- | --- | --- | --- | --- |
+| 16 | | | | | | |
+
+### 5.4 Defects found
+
+| Bug ID / Jira | Edge case | Summary | Severity | Status |
+| --- | --- | --- | --- | --- |
+| | | | | |
+
+Write each bug with: title, environment, steps (the curl command), expected, actual, evidence (status code and body).
+
+### 5.5 Risks and coverage gaps
+
+- Public demo data resets and is shared with other testers, so results can be affected by other users.
+- Concurrency was simulated with two parallel requests; exact timing is not guaranteed and a pass does not prove the race cannot happen.
+- No server logs or database access, so only API-visible behaviour was verified.
+- Single admin account, so true multi-user ownership could not be tested.
+
+### 5.6 Release recommendation
+
+> **Recommendation:** ☐ Go · ☐ Go with known issues · ☐ No-go  
+> **Reason:** ____ (base this on the number and severity of failed cases, especially permissions and validation)
+
+### 5.7 Sign-off
+
+| Role | Name | Date |
+| --- | --- | --- |
+| Tester | MD Morshed Jaman | |
+| Reviewer (Senior QA) | | |
+
+---
+
 ## References
 
 - RoBenDevs QA Engineer Internship — 14-Day Foundation Programme, Day 13, pages 17–18.
